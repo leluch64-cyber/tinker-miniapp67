@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Tinker Code Portrait</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;color:#fff;font-family:Consolas,'Courier New',monospace;overflow:hidden;height:100vh;width:100vw;user-select:none;-webkit-user-select:none}
+
+#protocol{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:30;transition:opacity .6s}
+#protocol.hidden{opacity:0;pointer-events:none}
+
+.tline{font-size:clamp(14px,3.8vw,18px);margin:8px 0;opacity:0;transform:translateY(10px);transition:all .5s;text-align:center}
+.tline.show{opacity:1;transform:translateY(0)}
+.sys{color:#ff2a4a}
+.ready{color:#00ff66;font-weight:700}
+.prompt{margin-top:36px;font-size:clamp(13px,3.5vw,16px);color:#ccc}
+
+.sbtn{margin-top:26px;background:#c41e3a;color:#fff;border:none;padding:14px 28px;font-size:15px;font-weight:600;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:10px;letter-spacing:1px;font-family:inherit;opacity:0;transition:all .25s}
+.sbtn.show{opacity:1}
+.sbtn:hover{background:#e02a4a;transform:scale(1.04);box-shadow:0 0 20px rgba(196,30,58,.5)}
+.hint{margin-top:16px;font-size:12px;color:#555;opacity:0;transition:opacity .5s}
+.hint.show{opacity:1}
+
+#portrait{position:absolute;inset:0;display:none;flex-direction:column;background:#000;z-index:20}
+#portrait.active{display:flex}
+
+.topbar{height:40px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:#8a7a4a;letter-spacing:2px;border-bottom:1px solid #111}
+.sdot{width:7px;height:7px;background:#00ff66;border-radius:50%;box-shadow:0 0 8px #00ff66;animation:pulse 1.6s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+.mwrap{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
+#scene{display:block;max-width:100%;max-height:100%;opacity:0;transition:opacity .9s ease}
+#scene.show{opacity:1}
+
+.botbar{height:54px;display:flex;align-items:center;justify-content:center;gap:10px;background:#050505;border-top:1px solid #111;padding:0 10px;flex-wrap:wrap}
+.ctrl{background:transparent;border:1px solid #3a3a2a;color:#c8b85a;padding:7px 14px;font-size:11px;font-family:inherit;border-radius:6px;cursor:pointer;letter-spacing:1px;transition:all .2s}
+.ctrl:hover,.ctrl.active{border-color:#00ff88;color:#00ff88}
+
+.scan{position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,rgba(0,255,100,.18),transparent);pointer-events:none;animation:scan 4.5s linear infinite;opacity:.55}
+@keyframes scan{0%{top:0}100%{top:100%}}
+</style>
+</head>
+<body>
+
+<div id="protocol">
+  <div class="tline" id="l1"><span class="sys">[system]</span> Initializing heart.PROTOCOL_v2.0 ...</div>
+  <div class="tline" id="l2"><span class="sys">[status]</span> <span class="ready">READY</span></div>
+  <div class="tline prompt" id="l3">> Секретное сообщение для тебя, открой его</div>
+  <button class="sbtn" id="sbtn">🔒 СЕКРЕТНОЕ СООБЩЕНИЕ</button>
+  <div class="hint" id="hint">(или просто нажми в любом месте)</div>
+</div>
+
+<div id="portrait">
+  <div class="topbar"><span class="sdot"></span> BOUSH // ONLINE</div>
+  <div class="mwrap">
+    <div class="scan"></div>
+    <canvas id="scene"></canvas>
+  </div>
+  <div class="botbar">
+    <button class="ctrl" id="rearm">↻ REARM</button>
+    <button class="ctrl active" id="flowBtn">ПЛАВНОСТЬ: ЖИВАЯ</button>
+    <button class="ctrl active" id="waveBtn">ВОЛНЫ: ВКЛ</button>
+  </div>
+</div>
+
+<script>
+const protocol = document.getElementById('protocol');
+const portrait = document.getElementById('portrait');
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+const sbtn = document.getElementById('sbtn');
+const flowBtn = document.getElementById('flowBtn');
+const waveBtn = document.getElementById('waveBtn');
+
+setTimeout(()=>document.getElementById('l1').classList.add('show'),350);
+setTimeout(()=>document.getElementById('l2').classList.add('show'),1000);
+setTimeout(()=>document.getElementById('l3').classList.add('show'),1650);
+setTimeout(()=>{sbtn.classList.add('show');document.getElementById('hint').classList.add('show');},2200);
+
+// Компактная матрица-заготовка (при необходимости замените на полную tinkerMatrix)
+const ROWS = 32, COLS = 92;
+const tinkerMatrix = Array.from({length: ROWS}, (_, r) =>
+  Array.from({length: COLS}, (_, c) => {
+    const nx = (c - COLS / 2) / (COLS * 0.34);
+    const ny = (r - ROWS / 2) / (ROWS * 0.42);
+    const heart = Math.pow(nx * nx + ny * ny - 0.55, 3) - nx * nx * ny * ny * ny < 0.15;
+    const face = (nx * nx) / 0.55 + (ny * ny) / 0.85 < 1;
+    const ch = ((r * 7 + c * 13) % 3 === 0) ? '1' : '0';
+    let col = '#2a2838';
+    if (heart && r < ROWS * 0.72) col = '#d86a7a';
+    else if (face) col = '#c7b89c';
+    else if ((r + c) % 11 === 0) col = '#7b84b8';
+    return [ch, col];
+  })
+);
+
+let cells = [];
+let flowEnabled = true;
+let wavesEnabled = true;
+let rafId = null;
+let rearmFlash = 0;
+let waves = [];
+
+function parseHex(hex){
+  const v = hex.replace('#','');
+  return [parseInt(v.slice(0,2),16), parseInt(v.slice(2,4),16), parseInt(v.slice(4,6),16)];
+}
+
+function buildCells(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cellW = 10, cellH = 12;
+  canvas.width = COLS * cellW * dpr;
+  canvas.height = ROWS * cellH * dpr;
+  canvas.style.width = (COLS * cellW) + 'px';
+  canvas.style.height = (ROWS * cellH) + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.font = 'bold 10px Consolas, "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  cells = [];
+  for(let r = 0; r < ROWS; r++){
+    for(let c = 0; c < COLS; c++){
+      const [baseBit, hex] = tinkerMatrix[r][c];
+      const [R, G, B] = parseHex(hex);
+      const lum = 0.2126 * R + 0.7152 * G + 0.0722 * B;
+      cells.push({
+        r, c,
+        x: c * cellW + cellW / 2,
+        y: r * cellH + cellH / 2,
+        baseBit,
+        fromBit: baseBit,
+        toBit: baseBit,
+        blend: 1,          // 0 -> 1 плавный кроссфейд между fromBit и toBit
+        speed: 0.025 + Math.random() * 0.03,
+        rgb: [R, G, B],
+        anchor: lum > 155,
+        nextChange: performance.now() + 400 + Math.random() * 4200,
+        revertAt: 0
+      });
+    }
+  }
+}
+
+function spawnWave(now){
+  waves.push({
+    row: Math.floor(Math.random() * ROWS),
+    pos: Math.random() < 0.5 ? -4 : COLS + 4,
+    dir: Math.random() < 0.5 ? 1 : -1,
+    start: now
+  });
+}
+
+function updateCells(now){
+  for(const cell of cells){
+    if(cell.blend < 1){
+      cell.blend = Math.min(1, cell.blend + (flowEnabled ? cell.speed : 0.14));
+    } else if(flowEnabled){
+      if(cell.toBit !== cell.baseBit && cell.revertAt && now >= cell.revertAt){
+        cell.fromBit = cell.toBit;
+        cell.toBit = cell.baseBit;
+        cell.blend = 0;
+        cell.revertAt = 0;
+      } else if(now >= cell.nextChange){
+        const anchorChance = cell.anchor ? 0.18 : 0.65;
+        if(Math.random() < anchorChance){
+          cell.fromBit = cell.toBit;
+          cell.toBit = cell.toBit === '0' ? '1' : '0';
+          cell.blend = 0;
+          cell.revertAt = cell.toBit !== cell.baseBit ? now + 1100 + Math.random() * 2200 : 0;
+        }
+        cell.nextChange = now + 900 + Math.random() * 5200;
+      }
+    }
+  }
+
+  if(wavesEnabled && Math.random() < 0.018 && waves.length < 3){
+    spawnWave(now);
+  }
+  for(const w of waves){
+    w.pos += w.dir * 0.85;
+  }
+  waves = waves.filter(w => w.pos > -12 && w.pos < COLS + 12);
+}
+
+function drawFrame(now){
+  updateCells(now);
+
+  const flashBoost = rearmFlash > 0 ? 1 + rearmFlash * 0.35 : 1;
+  rearmFlash = Math.max(0, rearmFlash - 0.06);
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  for(const cell of cells){
+    let boost = flashBoost;
+    for(const w of waves){
+      if(w.row === cell.r){
+        const dist = Math.abs(w.pos - cell.c);
+        if(dist < 5) boost += (1 - dist / 5) * 0.55;
+      }
+    }
+
+    const [R, G, B] = cell.rgb;
+    const r = Math.min(255, Math.round(R * boost));
+    const g = Math.min(255, Math.round(G * boost));
+    const b = Math.min(255, Math.round(B * boost));
+
+    if(cell.blend >= 1){
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillText(cell.toBit, cell.x, cell.y);
+    } else {
+      const outA = (1 - cell.blend) * 0.85;
+      const inA = cell.blend;
+      ctx.fillStyle = `rgba(${r},${g},${b},${outA.toFixed(3)})`;
+      ctx.fillText(cell.fromBit, cell.x, cell.y);
+      ctx.fillStyle = `rgba(${r},${g},${b},${inA.toFixed(3)})`;
+      ctx.fillText(cell.toBit, cell.x, cell.y);
+    }
+  }
+
+  rafId = requestAnimationFrame(drawFrame);
+}
+
+function openSecret(){
+  protocol.classList.add('hidden');
+  setTimeout(()=>{
+    protocol.style.display='none';
+    portrait.classList.add('active');
+    buildCells();
+    canvas.classList.add('show');
+    if(!rafId) rafId = requestAnimationFrame(drawFrame);
+  },450);
+}
+
+sbtn.addEventListener('click', openSecret);
+protocol.addEventListener('click', e=>{
+  if(e.target===protocol || e.target.id==='hint' || e.target.id==='l3') openSecret();
+});
+
+flowBtn.addEventListener('click', ()=>{
+  flowEnabled = !flowEnabled;
+  flowBtn.classList.toggle('active', flowEnabled);
+  flowBtn.textContent = flowEnabled ? 'ПЛАВНОСТЬ: ЖИВАЯ' : 'ПЛАВНОСТЬ: ПАУЗА';
+  if(!flowEnabled){
+    for(const cell of cells){
+      cell.fromBit = cell.baseBit;
+      cell.toBit = cell.baseBit;
+      cell.blend = 1;
+      cell.revertAt = 0;
+    }
+  }
+});
+
+waveBtn.addEventListener('click', ()=>{
+  wavesEnabled = !wavesEnabled;
+  waveBtn.classList.toggle('active', wavesEnabled);
+  waveBtn.textContent = wavesEnabled ? 'ВОЛНЫ: ВКЛ' : 'ВОЛНЫ: ВЫКЛ';
+});
+
+document.getElementById('rearm').addEventListener('click', ()=>{
+  canvas.classList.remove('show');
+  setTimeout(()=>{
+    buildCells();
+    rearmFlash = 1;
+    spawnWave(performance.now());
+    canvas.classList.add('show');
+  },240);
+});
+</script>
+</body>
+</html>
